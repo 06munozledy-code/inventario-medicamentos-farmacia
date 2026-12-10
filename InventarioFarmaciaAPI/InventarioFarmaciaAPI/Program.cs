@@ -29,6 +29,12 @@ builder.Services.AddScoped<IMovimientoInventarioRepository, MovimientoInventario
 // NUEVO: servicios de la capa Application
 builder.Services.AddScoped<ILaboratorioService, LaboratorioService>();
 builder.Services.AddScoped<IMedicamentoService, MedicamentoService>();
+builder.Services.AddScoped<ILoteService, LoteService>();
+builder.Services.AddScoped<IMovimientoService, MovimientoService>();
+
+// Permite que el frontend (aplicación separada) consuma la API
+builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
+    p.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
@@ -42,6 +48,8 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+app.UseCors();
 
 app.UseAuthorization();
 

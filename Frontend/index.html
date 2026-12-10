@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inventario de Farmacia</title>
+<style>
+  :root { --fondo:#f3f7f6; --panel:#fff; --texto:#17302d; --verde:#0f6b5c; --linea:#cfdedb; --rojo:#a52a2a; color-scheme: light; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fondo:#10201e; --panel:#18302d; --texto:#e6f1ef; --verde:#3fb39e; --linea:#32514c; --rojo:#ff8d8d; color-scheme: dark; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:"Segoe UI",system-ui,sans-serif; background:var(--fondo); color:var(--texto); }
+  header { border-bottom:4px solid var(--verde); background:var(--panel); padding:16px 24px; }
+  h1 { margin:0 0 12px; font-size:1.5rem; }
+  main { max-width:960px; margin:auto; padding:24px; }
+  button, input, select { font:inherit; padding:8px 12px; border:1px solid var(--linea); border-radius:6px; background:var(--panel); color:var(--texto); }
+  button { cursor:pointer; }
+  button.activo, button.principal { background:var(--verde); color:var(--fondo); border-color:var(--verde); }
+  form { display:flex; flex-wrap:wrap; gap:12px; align-items:end; margin-bottom:24px; }
+  label { display:grid; gap:4px; font-size:.9rem; }
+  .tabla { overflow-x:auto; background:var(--panel); }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:10px; border-bottom:1px solid var(--linea); }
+  td button { margin-right:6px; }
+  #aviso { min-height:1.5em; white-space:pre-line; }
+  #aviso.error { color:var(--rojo); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Inventario de Medicamentos</h1>
+  <nav id="menu"></nav>
+</header>
+<main>
+  <p id="aviso" role="status"></p>
+  <form id="formulario"></form>
+  <div class="tabla"><table id="tabla"></table></div>
+</main>
+
+<script>
+const API = "https://localhost:7078/api/servicios";
+
+// Cada campo: [propiedad, etiqueta, tipo, recurso relacionado u opciones]
+const modulos = {
+  laboratorios: { titulo: "Laboratorios", editable: true, campos: [
+    ["nombre", "Nombre", "text"], ["telefono", "Teléfono", "text"] ] },
+  medicamentos: { titulo: "Medicamentos", editable: true, campos: [
+    ["nombre", "Nombre", "text"], ["descripcion", "Descripción", "text"],
+    ["precio", "Precio", "number"], ["laboratorioId", "Laboratorio", "relacion", ["laboratorios", "nombre"]] ] },
+  lotes: { titulo: "Lotes", editable: true, campos: [
+    ["numeroLote", "Número de lote", "text"], ["fechaVencimiento", "Vence", "date"],
+    ["cantidad", "Cantidad", "number"], ["medicamentoId", "Medicamento", "relacion", ["medicamentos", "nombre"]] ] },
+  movimientos: { titulo: "Movimientos", editable: false, campos: [
+    ["tipoMovimiento", "Tipo", "opciones", ["Entrada", "Salida"]], ["cantidad", "Cantidad", "number"],
+    ["observacion", "Observación", "text"], ["loteId", "Lote", "relacion", ["lotes", "numeroLote"]] ] }
+};
+
+let actual = "laboratorios";
+let editando = null;
+const $ = id => document.getElementById(id);
+
+function crear(etiqueta, props = {}) {
+  return Object.assign(document.createElement(etiqueta), props);
+}
+
+function avisar(texto, esError = false) {
+  $("aviso").textContent = texto;
+  $("aviso").className = esError ? "error" : "";
+}
+
+async function pedir(ruta, metodo = "GET", cuerpo) {
+  const respuesta = await fetch(`${API}/${ruta}`, {
+    method: metodo,
+    headers: { "Content-Type": "application/json" },
+    body: cuerpo ? JSON.stringify(cuerpo) : undefined
+  });
+  const r = await respuesta.json();
+  if (!respuesta.ok || r.success === false) {
+    const detalles = Object.values(r.errors || {}).flat();
+    throw new Error([r.message || r.title, ...detalles].join("\n"));
+  }
+  return r;
+}
+
+async function mostrar(nombre) {
+  actual = nombre;
+  editando = null;
+  const modulo = modulos[nombre];
+
+  $("menu").replaceChildren(...Object.entries(modulos).map(([clave, m]) =>
+    crear("button", { textContent: m.titulo, className: clave === actual ? "activo" : "",
+      onclick: () => { avisar(""); mostrar(clave); } })));
+
+  try {
+    const relaciones = {};
+    for (const [prop, , tipo, extra] of modulo.campos)
+      if (tipo === "relacion") relaciones[prop] = (await pedir(extra[0])).data;
+
+    const filas = (await pedir(nombre)).data;
+    dibujarFormulario(modulo, relaciones);
+    dibujarTabla(modulo, filas, relaciones);
+  } catch (e) {
+    $("formulario").replaceChildren();
+    $("tabla").replaceChildren();
+    avisar("No se pudo cargar. Verifica que la API esté ejecutándose.\n" + e.message, true);
+  }
+}
+
+function dibujarFormulario(modulo, relaciones) {
+  const controles = modulo.campos.map(([prop, etiqueta, tipo, extra]) => {
+    let control;
+    if (tipo === "relacion" || tipo === "opciones") {
+      control = crear("select", { name: prop });
+      const opciones = tipo === "opciones"
+        ? extra.map(o => [o, o])
+        : relaciones[prop].map(x => [x.id, x[extra[1]]]);
+      control.append(...opciones.map(([valor, texto]) => new Option(texto, valor)));
+    } else {
+      control = crear("input", { name: prop, type: tipo });
+      if (tipo === "number") control.step = prop === "precio" ? "0.01" : "1";
+    }
+    control.required = !["telefono", "descripcion", "observacion"].includes(prop);
+    const caja = crear("label", { textContent: etiqueta });
+    caja.append(control);
+    return caja;
+  });
+  $("formulario").replaceChildren(...controles,
+    crear("button", { textContent: "Guardar", className: "principal" }));
+}
+
+function dibujarTabla(modulo, filas, relaciones) {
+  const encabezado = crear("tr");
+  encabezado.append(...modulo.campos.map(c => crear("th", { textContent: c[1] })), crear("th"));
+
+  const cuerpo = filas.map(fila => {
+    const tr = crear("tr");
+    for (const [prop, , tipo, extra] of modulo.campos) {
+      let valor = fila[prop] ?? "";
+      if (tipo === "relacion") valor = relaciones[prop].find(x => x.id === valor)?.[extra[1]] ?? valor;
+      if (tipo === "date") valor = String(valor).slice(0, 10);
+      tr.append(crear("td", { textContent: valor }));
+    }
+    const acciones = crear("td");
+    if (modulo.editable) acciones.append(
+      crear("button", { textContent: "Editar", onclick: () => editar(fila) }),
+      crear("button", { textContent: "Eliminar", onclick: () => eliminar(fila.id) }));
+    tr.append(acciones);
+    return tr;
+  });
+
+  $("tabla").replaceChildren(encabezado, ...cuerpo);
+}
+
+function editar(fila) {
+  editando = fila.id;
+  for (const [prop, , tipo] of modulos[actual].campos) {
+    const valor = fila[prop] ?? "";
+    $("formulario").elements[prop].value = tipo === "date" ? valor.slice(0, 10) : valor;
+  }
+  avisar("Editando. Haz los cambios y presiona Guardar.");
+}
+
+async function eliminar(id) {
+  if (!confirm("¿Eliminar este registro?")) return;
+  try {
+    const r = await pedir(`${actual}/${id}`, "DELETE");
+    await mostrar(actual);
+    avisar(r.message);
+  } catch (e) { avisar(e.message, true); }
+}
+
+$("formulario").onsubmit = async evento => {
+  evento.preventDefault();
+  const datos = { id: editando ?? 0 };
+  for (const [prop, , tipo] of modulos[actual].campos) {
+    const valor = evento.target.elements[prop].value;
+    datos[prop] = tipo === "number" || tipo === "relacion" ? Number(valor) : valor;
+  }
+  try {
+    const r = await pedir(editando ? `${actual}/${editando}` : actual, editando ? "PUT" : "POST", datos);
+    await mostrar(actual);
+    avisar(r.message);
+  } catch (e) { avisar(e.message, true); }
+};
+
+mostrar(actual);
+</script>
+</body>
+</html>
