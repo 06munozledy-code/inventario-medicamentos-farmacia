@@ -9,6 +9,8 @@ namespace InventarioFarmacia.Application.Service
 {
     public class MovimientoService : BaseService, IMovimientoService
     {
+        public override string ObtenerModulo() => "Movimientos";
+
         private readonly IMovimientoInventarioRepository _repo;
 
         public MovimientoService(IMovimientoInventarioRepository repo)

@@ -9,6 +9,8 @@ namespace InventarioFarmacia.Application.Service
 {
     public class LoteService : BaseService, ILoteService
     {
+        public override string ObtenerModulo() => "Lotes";
+
         private readonly ILoteRepository _repo;
 
         public LoteService(ILoteRepository repo)

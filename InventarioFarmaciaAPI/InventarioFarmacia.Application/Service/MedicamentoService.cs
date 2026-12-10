@@ -9,6 +9,8 @@ namespace InventarioFarmacia.Application.Service
 {
     public class MedicamentoService : BaseService, IMedicamentoService
     {
+        public override string ObtenerModulo() => "Medicamentos";
+
         private readonly IMedicamentoRepository _repo;
         private readonly ILaboratorioRepository _laboratorioRepo;
 
